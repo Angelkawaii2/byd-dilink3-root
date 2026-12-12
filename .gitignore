@@ -1,0 +1,14 @@
+*.log
+*.bin
+*.elf
+*.img
+Image
+vmlinux*
+symbols.txt
+relocs.json
+ndk/
+.venv/
+__pycache__/
+.DS_Store
+p2b_*
+boot.img

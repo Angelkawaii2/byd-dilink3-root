@@ -1,0 +1,20 @@
+This repository includes work derived from:
+
+  GhostLock-OPPO-PCKM00
+  https://github.com/yijiacloud/GhostLock-OPPO-PCKM00
+  Licensed under the Apache License, Version 2.0.
+
+and research/techniques from:
+
+  NebuSec CyberMeowfia — "IonStack Part III: Rooting Android 17 with GhostLock"
+  https://nebusec.ai/research/ionstack-part-3/
+  https://github.com/NebuSec/CyberMeowfia
+
+  NothingFumo/ghostlock-aresin
+  https://github.com/NothingFumo/ghostlock-aresin
+
+  cyberbalsa/GhostLock-NVIDIA-Shield-9.2.4
+  https://github.com/cyberbalsa/GhostLock-NVIDIA-Shield-9.2.4
+
+The exploit/ sources are a modified version of the OPPO PCKM00 port and
+remain under the Apache License, Version 2.0 (see exploit/LICENSE-OPPO-APACHE2).

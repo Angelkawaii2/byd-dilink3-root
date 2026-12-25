@@ -16,5 +16,11 @@ and research/techniques from:
   cyberbalsa/GhostLock-NVIDIA-Shield-9.2.4
   https://github.com/cyberbalsa/GhostLock-NVIDIA-Shield-9.2.4
 
+  TaTrap/Pixel4XL_GPU_TempRoot (CVE-2023-33107 reference implementation)
+  https://github.com/TaTrap/Pixel4XL_GPU_TempRoot
+
+  hesenrun/byd-13-temp-root-research (BYD 13-controller CVE-2023-33107 adaptation)
+  https://github.com/hesenrun/byd-13-temp-root-research
+
 The exploit/ sources are a modified version of the OPPO PCKM00 port and
 remain under the Apache License, Version 2.0 (see exploit/LICENSE-OPPO-APACHE2).

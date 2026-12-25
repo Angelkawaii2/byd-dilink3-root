@@ -1104,3 +1104,28 @@ pmemsave 0x50000000 0x200000 "/tmp/ro.bin"
 唯一剩下的是“让伪造的 fake_lock 页落到已知地址”这一步，
 现有 KernelSnitch 泄漏原语和 mm 页回收方式都无法稳定做到，
 需要新的页泄漏/回收手段。
+
+---
+
+## 27. 新路线：KGSL CVE-2023-33107（2026-12-23 离线评估 → 2026-12-24 真机成功）
+
+参考 13 控制器（同 trinket / Android 10 / `4.14.117-perf`）的公开实现：
+<https://github.com/hesenrun/byd-13-temp-root-research>
+
+离线静态结论：本机 15 控制器镜像（`2024-08-07`）两处修复均缺失
+（`kgsl_iommu_set_svm_region` 无回绕检查；`arm_lpae_map_sg` 忽略
+`arm_lpae_init_pte` 的 `-EEXIST` 仍 `ms.num_pte++`）；14 个 KGSL/IOMMU 函数与
+13 控制器 100% 归一化一致；`.config` 只差 4 个无关项。
+
+已按本机符号替换并编译 `kgsl33107/kgsl_root_15ctrl`。
+
+**2026-12-24 真机结果（`<device-ip>:5555`，`_b` 槽）**：
+`kgsl_probe` 通过；`KGSL_PREPRESS_MB=2048 KGSL_PRESSURE_MB=0 KGSL_SELINUX_MODE=page /data/local/tmp/kgsl_root_15ctrl 20 10`
+第一轮 `RACE_WON`，16000 子进程，`KASLR_LEAK slide=0x240000000`、
+`INIT_CRED_SWITCH_CONFIRMED`、`ROOT_STAGE uid_result=0`、
+`KERNEL_PHYS_BASE_FOUND base=0x40080000`、`SELINUX_ENFORCING_WRITE value_after=0`、
+`ROOT_DAEMON_READY`；`su -c id` → `uid=0(root) ... context=u:r:kernel:s0`，
+`getenforce` → `Permissive`。
+
+完整日志：`kgsl33107/run_15ctrl_1.txt`、`kgsl33107/verify_success.txt`。
+详情与符号对照表见 [`KGSL_CVE-2023-33107.md`](KGSL_CVE-2023-33107.md)；未打通的 GhostLock / LSPrivilege 等历史路线归档见 [`FAILED_ROUTES.md`](FAILED_ROUTES.md)。

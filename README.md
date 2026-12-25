@@ -1,108 +1,115 @@
-# BYD DiLink 3.0（15 控制器）Root 研究
+# BYD DiLink 3.0（15 控制器）Temp Root 研究与最终实践
 
-对 BYD DiLink 3.0 车机（15 控制器）进行 root 可行性的公开研究记录。
-目标设备为 QCM6125（Snapdragon 665 / trinket）、Android 10、内核
-`4.14.117-perf`（2024-08-07 构建），Bootloader 已解锁（verity orange、
-data 未加密）。
+对 BYD DiLink 3.0 车机（15 控制器，QCM6125 / `trinket`，Android 10 / SDK 29，内核 `4.14.117-perf` `2024-08-07` 构建）进行 temp root 研究的仓库。
 
-研究围绕 **GhostLock（CVE-2026-43499）** —— futex PI 的
-`remove_waiter()` 使用 `current` 而不是 `waiter->task` 导致的
-`rt_mutex_waiter` UAF —— 展开，目标是先泄漏 KASLR slide，再落 cred patch。
+> 本文仅记录**最终已验证成功**的实践方案（KGSL CVE-2023-33107）。此前未打通的路线、失败配置与历史研究过程已统一归档至 [`docs/FAILED_ROUTES.md`](docs/FAILED_ROUTES.md)（仓库内所有历史源码与文档均完整保留）。
 
 ---
 
-## 当前状态（重要）
+## 最终状态（2026-12-24 已验证）
 
-| 项 | 状态 |
+| 项 | 结果 |
 |---|---|
-| 目标内核是否存在漏洞 | ✅ 源码 + 反汇编 + 真机行为三重确认 |
-| UAF 触发时序 | ✅ 真机 + QEMU 双验证 |
-| `rt_sigreturn` stamp 命中 waiter | ✅ QEMU 实测字段逐项核对 |
-| fake_lock 页回收（已知地址 + 可控内容） | ❌ 未成功 |
-| 完整 root | ❌ **未达成** |
-
-**本仓库记录的是研究过程与已确认的结论，不是可用的 root 工具。**
-最终卡点是：需要让伪造的 `fake_lock` 页落在已知内核地址上，
-现有的 KernelSnitch 泄漏原语和 mm_struct 页回收方式在目标设备上无法稳定做到。
+| 最终路线 | **KGSL CVE-2023-33107**（纯内存临时态） |
+| 验证固件 | `4.14.117-perf` `#1 SMP PREEMPT Wed Aug 7 06:05:29 CST 2024`（`_b` 槽，`orange`） |
+| 产物 | `kgsl33107/kgsl_root_15ctrl` |
+| 验收输出 | `uid=0(root) gid=0(root) groups=0(root) context=u:r:kernel:s0`，SELinux `Permissive` |
+| 分区修改 | 无（不写 `boot` / `recovery` / `vbmeta` / `misc` / `super` / `userdata`） |
+| 持久性 | 重启即恢复（`kgsl_rootd` 消失，SELinux 恢复 Enforcing） |
 
 ---
 
-## 关键结论摘要
+## 最终实践步骤
 
-1. **内核确实是受影响版本**：`remove_waiter()` 反汇编确认使用
-   `current`（`SP_EL0`），清的是调用者而非 waiter task 的 `pi_blocked_on`。
-2. **触发时序（源码推导，非照搬）**：
-   - 第一次 `FUTEX_CMP_REQUEUE_PI` 返回 `-EDEADLK`（回滚，W 出树，
-     waiter task 的 `pi_blocked_on` 保留）
-   - owner 释放 target（用带超时的 `LOCK_PI` 实现）
-   - 第二次 `CMP_REQUEUE_PI` 成功，`requeue_pi_wake_futex` 让 waiter
-     走 `!q.rt_waiter` 成功路径返回，不经过 `remove_waiter` → 悬垂指针保留
-3. **栈占位原语**：`sys_rt_sigreturn` 的 FPSIMD 拷贝
-   （`S0-0x290` 起 0x200 字节）覆盖 stale waiter（`S0-0x1c0` 附近），
-   handler 里写 `uc+0x2e0` 即可伪造 `rt_mutex_waiter`。
-4. **panic 的真实原因**：chain 走到 `rt_mutex_adjust_prio_chain+0x2e8`
-   （`ldr x8,[x27,#0x38]`，`x27=NULL`）——`rt_mutex_top_waiter()`
-   在空树时返回 NULL；说明 chain 读到的 `fake_lock` 页没有我们的 payload。
-5. **vendor 未偏离**：设备内核 chain 上 8 个关键函数与 4.14.117 源码
-   逐条对应（见 `docs/STATIC_AUDIT.md`）。
+### 1. 确认固件版本与可选只读探测
+
+```sh
+adb connect <device-ip>:5555
+adb shell 'uname -v; getprop ro.build.fingerprint; getprop ro.boot.slot_suffix'
+```
+
+可选执行只读 KGSL 探测（期望 `drv=3.14 dev=3.1`、`probe_done failures=0`）：
+
+```sh
+adb push kgsl33107/kgsl_probe /data/local/tmp/kgsl_probe
+adb shell chmod 755 /data/local/tmp/kgsl_probe
+adb shell /data/local/tmp/kgsl_probe
+```
+
+### 2. 推送并运行
+
+```sh
+adb push kgsl33107/kgsl_root_15ctrl /data/local/tmp/kgsl_root_15ctrl
+adb shell chmod 755 /data/local/tmp/kgsl_root_15ctrl
+adb shell 'KGSL_PREPRESS_MB=2048 KGSL_PRESSURE_MB=0 KGSL_SELINUX_MODE=page /data/local/tmp/kgsl_root_15ctrl 20 10'
+```
+
+关键成功标志：
+
+`RACE_WON` → `TASK_FOUND` → `KASLR_LEAK` → `INIT_CRED_SWITCH_CONFIRMED` → `ROOT_STAGE uid_result=0` → `KERNEL_PHYS_BASE_FOUND base=0x40080000` → `SELINUX_ENFORCING_WRITE ... value_after=0` → `SELINUX_PERMISSIVE_CONFIRMED` → `ROOT_DAEMON_READY`。
+
+### 3. 验收与使用
+
+```sh
+adb shell '/data/local/tmp/kgsl_root_15ctrl su -c id'
+adb shell getenforce
+```
+
+预期输出：
+
+```text
+uid=0(root) gid=0(root) groups=0(root) context=u:r:kernel:s0
+Permissive
+```
+
+---
+
+## 关键使用边界
+
+1. **纯内存临时态**：重启后 `kgsl_rootd` 消失、SELinux 恢复 Enforcing，`/data/local/tmp/` 下的二进制会保留。
+2. **高负载现象**：运行期间持有 2GB `MADV_DONTFORK` 预压力并创建约 16000 个子进程，车机短时明显变慢，属正常现象。
+3. **重跑前先重启**：旧 `kgsl_rootd` 仍占用抽象 socket 或负载过高时，先重启车机再运行。
+4. **用完及时重启**：抽象 socket 无鉴权且 SELinux 为 Permissive，仅限自有设备受控研究，结束后重启恢复。
+5. **不写分区**：本方案不涉及任何分区写入，也不要重锁 bootloader。
 
 ---
 
 ## 仓库结构
 
-```
+```text
+kgsl33107/
+  kgsl_root_15ctrl.c     15 控制器移植源码（仅替换符号常量与 KERNEL_PHYS_TEXT）
+  kgsl_root_15ctrl       NDK r29 静态编译产物（aarch64-linux-android29-clang）
+  kgsl_probe.c / kgsl_probe  目标无关的只读 KGSL 探测工具
+  run_15ctrl_1.txt       2026-12-24 真机成功完整运行日志
+  verify_success.txt     真机验收输出
+
 docs/
-  PROGRESS.md            完整研究记录（含 QEMU 环境搭建手册 §24）
-  STATIC_AUDIT.md        设备内核 8 个关键函数的逐条反汇编审计
-  STAMPING_ANALYSIS.md   栈占位原语的几何推导
-  README_PORT.md         镜像/target.h 分析
-  README_P2B.md          leak-only harness 说明
-  STATUS.md              过程状态记录
-  lsprivilege-analysis.md LSPrivilege 调研
-exploit/
-  src/                   移植后的 exploit 源码（基于 OPPO PCKM00 移植，Apache-2.0）
-  targets/trinket-qcm6125/target.h   设备专用偏移
-  Makefile / Makefile.p2b
-probe/
-  sigframe_probe.c       零风险 sigframe 布局自检
-  bootid_watch.c         监视 boot_id 是否被内核写入
-qemu/
-  init.c                 initramfs init（挂载、/dev/ashmem、kmsg 重定向）
-  virt_ramoops.dtb       带 ramoops 节点的 QEMU virt DTB
-autotest/
-  autotest.sh            真机参数扫描脚本（DEVICE 环境变量传设备地址）
+  KGSL_CVE-2023-33107.md 15 控制器移植、静态核验、符号对照与真机验证报告
+  FAILED_ROUTES.md       未打通路线、失败配置与踩坑归档
+  PROGRESS.md            完整研究记录（含 §27 KGSL 进展及 §24 QEMU 手册）
+  STATIC_AUDIT.md        历史研究静态审计（已归档）
+  STAMPING_ANALYSIS.md   历史研究栈占位分析（已归档）
+  README_PORT.md         历史研究移植说明（已归档）
+  README_P2B.md          历史研究 leak-only 说明（已归档）
+  STATUS.md              历史研究过程状态（已归档）
+  lsprivilege-analysis.md 历史研究 LSPrivilege 调研（已归档）
+
+exploit/ / probe/ / qemu/ / autotest/
+  历史研究保留的源码、探针、QEMU 环境与自动化脚本
 ```
-
----
-
-## 复现 QEMU 环境
-
-完整步骤见 `docs/PROGRESS.md` §24.4。要点：
-
-- 需要对原 `Image` 打一个补丁：`is_scm_armv8`（文件偏移 `0x5483f0`）
-  改成 `mov w0,#0; ret`，否则 Qualcomm SCM 的 `smc #0` 在 QEMU 下
-  触发 undefined instruction。
-- 内核无 PL011/8250/virtio，QEMU 下没有串口输出；
-  用 DTB 里的 ramoops 节点 + QEMU monitor `pmemsave` 读内核日志。
-- 调试用 lldb 连接 gdbstub，配合 `nokaslr` 解析符号。
 
 ---
 
 ## 免责声明
 
-本项目仅用于作者自有设备的兼容性/安全研究，目的是理解车机系统的
-提权面并推动修复。请勿用于未授权设备。研究过程可能导致内核 panic、
-设备重启，风险自负。
+本项目仅用于作者自有设备的兼容性/安全研究，目的是理解车机系统的提权面并推动修复。请勿用于未授权设备。研究过程可能导致内核 panic、设备重启，风险自负。
 
 ---
 
 ## 致谢与许可
 
-- 漏洞与原始 PoC：[NebuSec CyberMeowfia — IonStack Part III](https://nebusec.ai/research/ionstack-part-3/)
-- 4.14 移植参考：[yijiacloud/GhostLock-OPPO-PCKM00](https://github.com/yijiacloud/GhostLock-OPPO-PCKM00)（Apache-2.0）
-- 其他参考：[NothingFumo/ghostlock-aresin](https://github.com/NothingFumo/ghostlock-aresin)、
-  [cyberbalsa/GhostLock-NVIDIA-Shield-9.2.4](https://github.com/cyberbalsa/GhostLock-NVIDIA-Shield-9.2.4)
+- CVE-2023-33107 上游实现与移植参考：[TaTrap/Pixel4XL_GPU_TempRoot](https://github.com/TaTrap/Pixel4XL_GPU_TempRoot)、[hesenrun/byd-13-temp-root-research](https://github.com/hesenrun/byd-13-temp-root-research)
+- 历史研究参考：[NebuSec CyberMeowfia](https://nebusec.ai/research/ionstack-part-3/)、[yijiacloud/GhostLock-OPPO-PCKM00](https://github.com/yijiacloud/GhostLock-OPPO-PCKM00)（Apache-2.0）、[NothingFumo/ghostlock-aresin](https://github.com/NothingFumo/ghostlock-aresin)、[cyberbalsa/GhostLock-NVIDIA-Shield-9.2.4](https://github.com/cyberbalsa/GhostLock-NVIDIA-Shield-9.2.4)
 
-`exploit/` 目录基于 OPPO PCKM00 的移植修改而来，遵循 Apache-2.0，
-许可证见 `exploit/LICENSE-OPPO-APACHE2`；本仓库其余内容同样以
-Apache-2.0 发布，见 `LICENSE`。
+详见 [`NOTICE`](NOTICE) 与 [`LICENSE`](LICENSE)（Apache-2.0）。

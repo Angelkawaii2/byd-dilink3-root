@@ -1,0 +1,51 @@
+pid=14970 attempts=20 delay_us=10
+attempt=1
+overlap=FAILED errno=19 bogus_result=-1 bogus_errno=12 ids=1/2/3
+RACE_WON attempt=1 delay_us=10
+PREPRESSURE_START mb=2048
+PREPRESSURE_HELD mb=2048
+selinux_mode=page
+MEMORY_PRESSURE_START mb=0
+MEMORY_PRESSURE_DONE
+UAF_FREED spraying_tasks=16000
+tasks_created=16000
+GPU_WRITE_SELFTEST_PASS
+MMAP_SPRAY_START
+MMAP_SPRAY_DONE count=12000
+PREPRESSURE_RELEASED mb=2048
+SCAN_START pages=65540
+scan_page=0 nonzero_pages=0
+scan_page=1000 nonzero_pages=944
+PT_CANDIDATE=0 gpu_va=0x700894000 flags=0xf53,0xf53
+PT_CANDIDATE=1 gpu_va=0x700896000 flags=0xf53,0xf53
+PT_CANDIDATE=2 gpu_va=0x700899000 flags=0xf53,0xf53
+scan_page=2000 nonzero_pages=1873
+scan_page=3000 nonzero_pages=2780
+scan_page=4000 nonzero_pages=3696
+TASK_SAMPLE pid=16636 slot=1650 kill_rc=0 kill_errno=22 addr_limit=0x7fffffffff comm=CORAL16636
+SAMPLE_PTR off=0x60 value=0xffffff801ce28000
+SAMPLE_PTR off=0xb8 value=0xffffff8249409820
+SAMPLE_PTR off=0x110 value=0xffffffcc59f71011
+SAMPLE_PTR off=0x128 value=0xffffffcb021c0128
+SAMPLE_PTR off=0x130 value=0xffffffcb021c0128
+FAIR_SCHED_CLASS_POINTER offset=0xb8 value=0xffffff8249409820
+TASK_CANDIDATE pid=16636 addr_limit=0x7fffffffff real_cred=0xffffffcc6bed5d80 cred=0xffffffcc6bed5d80 task_group=0xffffffcbb1cf4400 group_raw_slide=0x4ba7887280 group_exact_fair=0 fair_slide=0x240000000 group_slide=0x0
+KASLR_LEAK fair=1 task_group=0 slide=0x240000000
+TASK_FOUND pid=16636 gpu_va=0x701295000 real_cred=0xffffffcc6bed5d80 cred=0xffffffcc6bed5d80 slide=0x240000000 comm=CORAL16636
+SPRAY_CLEANUP_EARLY
+INIT_CRED_SWITCH_CONFIRMED
+ROOT_STAGE uid_result=0 cred=0xffffffcc6bed5d80 slide=0x240000000 
+SELINUX_MODE=page context=u:r:kernel:s0
+PTE_ALIAS_FOUND candidate=0 target=0x603601000
+KERNEL_BASE_CANDIDATE base=0x80080000 banner_match=0
+KERNEL_BASE_CANDIDATE base=0x40080000 banner_match=1
+KERNEL_PHYS_BASE_FOUND base=0x40080000
+SELINUX_ENFORCING_CANDIDATE base=0x40080000 offset=0x0 value=1 ss_initialized=1
+SELINUX_ENFORCING_WRITE base=0x40080000 value_after=0 mode=0
+SELINUX_PAGE_WRITE_CONFIRMED
+SELINUX_ENFORCE_AFTER=0 permissive=1
+SELINUX_PERMISSIVE_CONFIRMED
+PRE_CLEANUP_DAEMON_STAGE=1
+DAEMON_STAGE=1 errno=0
+ROOT_DAEMON_READY selinux_permissive=1 socket=kgsl_rootd client=/data/local/tmp/kgsl_root su -c id
+ROOT_DAEMON_DETACHED
